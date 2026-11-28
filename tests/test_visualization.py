@@ -103,7 +103,11 @@ def test_get_all_nodes(mock_agent):
 def test_get_all_edges(mock_agent):
     result = get_all_edges(mock_agent)
     assert '"__start__" -> "Agent1";' in result
-    assert '"Agent1" -> "__end__";'
+    # The fixture agent has a handoff, and get_all_edges only adds the direct
+    # __end__ edge when there are none, so this edge must be absent. Without the
+    # membership check the line asserted a non-empty string and held for any
+    # result.
+    assert '"Agent1" -> "__end__";' not in result
     assert '"Agent1" -> "Tool1" [style=dotted, penwidth=1.5];' in result
     assert '"Tool1" -> "Agent1" [style=dotted, penwidth=1.5];' in result
     assert '"Agent1" -> "Tool2" [style=dotted, penwidth=1.5];' in result
