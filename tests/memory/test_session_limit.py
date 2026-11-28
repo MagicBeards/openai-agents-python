@@ -259,35 +259,69 @@ async def test_session_limit_keeps_boundary_approval_request_id(runner_method):
         session.close()
 
 
+# Every hosted-call type whose input form requires its server-assigned id. A window that
+# starts on one of these cannot be repaired by dropping the id, so the item is dropped
+# instead. The matrix is per type rather than per shape: a future change that makes one
+# type replayable, or stops dropping one, has to change exactly one row here.
+_BOUNDARY_HOSTED_CALLS = [
+    (
+        "web_search_call",
+        {"status": "completed", "action": {"type": "search", "query": "agents sdk"}},
+    ),
+    (
+        "file_search_call",
+        {"status": "completed", "queries": ["agents sdk"]},
+    ),
+    (
+        "code_interpreter_call",
+        {"status": "completed", "code": "print(1)", "container_id": "cntr_1"},
+    ),
+    (
+        "image_generation_call",
+        {"status": "completed", "result": "aGVsbG8="},
+    ),
+    (
+        "mcp_call",
+        {
+            "status": "completed",
+            "arguments": "{}",
+            "name": "lookup",
+            "server_label": "server-a",
+        },
+    ),
+]
+
+
+@pytest.mark.parametrize("hosted_type,extra", _BOUNDARY_HOSTED_CALLS)
 @pytest.mark.parametrize("runner_method", ["run", "run_sync", "run_streamed"])
 @pytest.mark.asyncio
-async def test_session_limit_drops_a_boundary_hosted_call(runner_method):
+async def test_session_limit_drops_a_boundary_hosted_call(runner_method, hosted_type, extra):
     """A boundary item whose input form requires an id is dropped, not replayed.
 
-    ``web_search_call`` requires its server-assigned id in the Responses input schema, so it
+    A hosted call requires its server-assigned id in the Responses input schema, so it
     cannot be replayed by value: dropping the id would replace the "missing reasoning item"
     rejection with a request the schema rejects outright. The window therefore starts at the
     next intact item, which means it returns fewer than ``limit`` items.
+
+    Parametrised over every hosted type rather than only ``web_search_call``, because the
+    drop set is a list and a change to one entry should fail one row, not go unnoticed.
     """
     with tempfile.TemporaryDirectory() as temp_dir:
-        session = SQLiteSession("limit_web_search_boundary", Path(temp_dir) / "test_limit_ws.db")
+        session = SQLiteSession(
+            f"limit_{hosted_type}_boundary", Path(temp_dir) / f"test_limit_{hosted_type}.db"
+        )
         history = cast(
             list[TResponseInputItem],
             [
-                {"role": "user", "content": "Search the web."},
+                {"role": "user", "content": "Call the hosted tool."},
                 {"type": "reasoning", "id": "rs_1", "summary": []},
-                {
-                    "type": "web_search_call",
-                    "id": "ws_1",
-                    "status": "completed",
-                    "action": {"type": "search", "query": "agents sdk"},
-                },
+                {"type": hosted_type, "id": "hosted_1", **extra},
                 {"type": "reasoning", "id": "rs_2", "summary": []},
                 {
                     "type": "message",
                     "id": "msg_1",
                     "role": "assistant",
-                    "content": [{"type": "output_text", "text": "Found it.", "annotations": []}],
+                    "content": [{"type": "output_text", "text": "Done.", "annotations": []}],
                 },
             ],
         )
@@ -303,14 +337,14 @@ async def test_session_limit_drops_a_boundary_hosted_call(runner_method):
         await run_agent_async(
             runner_method,
             agent,
-            "Search more.",
+            "Do it again.",
             session=session,
             run_config=RunConfig(session_settings=SessionSettings(limit=len(window))),
         )
 
         sent = model.calls[-1].input
-        assert sent == [*window[1:], {"role": "user", "content": "Search more."}]
-        assert all(cast(dict, item).get("type") != "web_search_call" for item in sent)
+        assert sent == [*window[1:], {"role": "user", "content": "Do it again."}]
+        assert all(cast(dict, item).get("type") != hosted_type for item in sent)
         session.close()
 
 
