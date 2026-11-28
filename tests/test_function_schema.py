@@ -1607,3 +1607,82 @@ def test_annotated_description_overrides_field_default_description():
         assert quantity["minimum"] == 0
         assert quantity["default"] == 5
         assert fs.params_pydantic_model().quantity == 5
+
+
+# --- Field(description=...) on variadic parameters -----------------------------------------
+#
+# `*args: Annotated[T, Field(...)]` and `**kwargs: Annotated[T, Field(...)]` reapply the
+# FieldInfo metadata to each value so constraints land on the element schema. The description
+# is a property of the collected container rather than of a value, so it has to be read from
+# the FieldInfo explicitly; without that the variadic branches built the container field from
+# the docstring value alone and the description vanished from the tool schema.
+
+
+def _variadic_pos_desc(
+    *items: Annotated[str, Field(min_length=1, description="Items here")],
+) -> str:
+    return ",".join(items)
+
+
+def _variadic_pos_desc_only(*items: Annotated[str, Field(description="Only a description")]) -> str:
+    return ",".join(items)
+
+
+def _variadic_kw_desc(**opts: Annotated[int, Field(ge=0, description="Option values")]) -> str:
+    return str(opts)
+
+
+def _variadic_both(*items: Annotated[str, Field(description="from Field")]) -> str:
+    """Summarise.
+
+    Args:
+        items: from docstring
+    """
+    return ",".join(items)
+
+
+def _variadic_plain_string(*items: Annotated[str, "plain string"]) -> str:
+    return ",".join(items)
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_var_positional_keeps_field_description(strict: bool) -> None:
+    """The description survives strict and non-strict, which build the schema differently."""
+    schema = function_schema(_variadic_pos_desc, strict_json_schema=strict).params_json_schema
+    prop = schema["properties"]["items"]
+    assert prop["description"] == "Items here"
+    # The constraint still belongs to each value, not to the container.
+    assert prop["items"]["minLength"] == 1
+    assert "minLength" not in prop
+
+
+def test_var_positional_keeps_a_description_with_no_other_metadata() -> None:
+    """A Field carrying only a description has no metadata to reapply, so it was dropped."""
+    schema = function_schema(_variadic_pos_desc_only).params_json_schema
+    assert schema["properties"]["items"]["description"] == "Only a description"
+
+
+def test_var_keyword_keeps_field_description() -> None:
+    """**kwargs cannot be strict, so this is the only mode it is built in."""
+    schema = function_schema(_variadic_kw_desc, strict_json_schema=False).params_json_schema
+    prop = schema["properties"]["opts"]
+    assert prop["description"] == "Option values"
+    assert prop["additionalProperties"]["minimum"] == 0
+
+
+def test_var_positional_docstring_description_wins_over_field_description() -> None:
+    """Same precedence as a normal parameter: docstring first, then the Field."""
+    schema = function_schema(_variadic_both).params_json_schema
+    assert schema["properties"]["items"]["description"] == "from docstring"
+
+
+def test_var_positional_plain_string_still_wins_over_field_description() -> None:
+    """Plain `Annotated` string metadata outranks the Field description, as for normal params."""
+    schema = function_schema(_variadic_plain_string).params_json_schema
+    assert schema["properties"]["items"]["description"] == "plain string"
+
+
+def test_function_tool_exposes_the_variadic_field_description() -> None:
+    """The decorator path builds the same schema, so it has to carry the description too."""
+    tool = function_tool(_variadic_pos_desc)
+    assert tool.params_json_schema["properties"]["items"]["description"] == "Items here"
