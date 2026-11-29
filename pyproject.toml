@@ -179,6 +179,7 @@ select = [
   "RUF100", # unused noqa directives
   "TRY201", # needless exception name in raise statements
   "UP", # pyupgrade
+  "PLW0129", # assert on a non-empty string literal, which always passes
 ]
 isort = { combine-as-imports = true, known-first-party = ["agents"] }
 logger-objects = ["agents.logger.logger"]
