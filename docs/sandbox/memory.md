@@ -133,6 +133,10 @@ If you want multiple `Runner.run(...)` calls to become one memory conversation, 
 3. `RunConfig.group_id`, when neither of the above is present
 4. A generated per-run ID, when no stable identifier is present
 
+The resolved value is the memory conversation ID, and it becomes the rollout ID that names the file under `sessions/`. Session, conversation, and group IDs are free-form strings, so before it is used as a filename the value is mapped to a file-safe form: an ID that already matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` is used unchanged, and anything else keeps a readable prefix with a short hash suffix appended. `user:42` becomes `user_42-ea3fd43be1e57d62`, so it stays distinct from a session literally named `user_42`. A generated per-run ID is already file-safe and is used as-is.
+
+The file on disk is therefore named after the rollout ID, not after the raw session ID. To find a conversation, read the `rollout_id` field inside the file, or apply the same mapping to the identifier you passed in.
+
 ## Use different layouts to isolate memory for different agents
 
 Memory isolation is based on `MemoryLayoutConfig`, not on agent name. Agents with the same layout and the same memory conversation ID share one memory conversation and one consolidated memory. Agents with different layouts keep separate rollout files, raw memories, `MEMORY.md`, and `memory_summary.md`, even when they share the same sandbox workspace.
