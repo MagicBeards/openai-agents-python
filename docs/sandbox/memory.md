@@ -133,17 +133,17 @@ If you want multiple `Runner.run(...)` calls to become one memory conversation, 
 3. `RunConfig.group_id`, when neither of the above is present
 4. A generated per-run ID, when no stable identifier is present
 
-The resolved value is the memory conversation ID, and it becomes the rollout ID that names the file under `sessions/`. Session, conversation and group IDs are free-form strings, so the value is mapped to a file-safe form first:
+The resolved value is the memory conversation ID, and it becomes the rollout ID that names the file under `sessions/`. Session, conversation and group IDs are free-form strings, so the value is mapped to a file-safe name first:
 
-- An ID that already matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` is used unchanged, **unless** it ends in `-` followed by 16 lowercase hex digits, or is exactly 16 lowercase hex digits. Those are the shape a mapped ID takes, so they are hashed like anything else; leaving them alone would let a session that happens to be named `user_42-ea3fd43be1e57d62` share a rollout file with the session `user:42`.
-- Every other ID keeps a readable prefix with a suffix hashed from the whole ID. `user:42` becomes `user_42-ea3fd43be1e57d62`, and `tenant/alice` becomes `tenant_alice-9bdbb017fda5f08a`.
+- An ID that already matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` is used unchanged. That set contains no `~`, which is what keeps the two cases apart.
+- Every other ID becomes a readable prefix, a `~`, and a hash of the whole ID: `user:42` becomes `user_42~ea3fd43be1e57d62`, and `tenant/alice` becomes `tenant_alice~9bdbb017fda5f08a`. An ID with no file-safe character at all uses `session` as the prefix, so the name never starts with `~`.
 - A generated per-run ID is already file-safe and is used as-is.
 
-Because the hash is taken over the raw string, an ID is never trimmed first: `user-42` and ` user-42` are different sessions and get different rollout files.
+Because the two names never overlap, a mapped ID cannot take over the rollout file of a session that was already using its own ID unchanged. Workspaces written by earlier releases keep each file with the session that wrote it.
+
+The hash is taken over the raw string and nothing is trimmed first, so `user-42` and ` user-42` are different sessions and get different rollout files.
 
 The file on disk is therefore named after the rollout ID, not after the raw session ID. To find a conversation, read the `rollout_id` field inside the file, or apply the same mapping to the identifier you passed in.
-
-One consequence for existing workspaces: a session whose ID already ends in `-` plus 16 lowercase hex digits gets a new rollout name after upgrading, because its old name is now reserved for mapped IDs. Every other existing file keeps its name.
 
 ## Use different layouts to isolate memory for different agents
 
